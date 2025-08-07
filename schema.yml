@@ -1,0 +1,22 @@
+models:
+  - name: daily_sales
+    description: "Daily sales per store and per product, joined with product details"
+    columns:
+      - name: store_id
+        description: "store identifier"
+        tests:
+          - not_null
+      - name: date
+        tests:
+          - not_null
+        description: "date of sales"
+      - name: daily_revenue
+        tests:
+          - not_null
+        description: "total revenue per store per product per day"
+      - name: product_name
+        description: "product name"
+        tests:
+          - not_null
+      - name: category
+        description: "product category"

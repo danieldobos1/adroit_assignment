@@ -1,0 +1,71 @@
+from pyspark.sql.functions import col, to_date
+from pyspark.sql.types import IntegerType, DoubleType, TimestampType
+
+
+#ingestion of the csv s with an enforced schema
+
+sales_schema = StructType([
+    StructField("transaction_id", StringType(), True),
+    StructField("store_id", IntegerType(), True),
+    StructField("product_id", IntegerType(), True),
+    StructField("quantity", IntegerType(), True),
+    StructField("price", DoubleType(), True),
+    StructField("timestamp", TimestampType(), True) 
+])
+
+products_schema = StructType([
+    StructField("product_id", IntegerType(), True),
+    StructField("category", StringType(), True),
+    StructField("product_name", StringType(), True)
+])
+
+sales = spark.read.csv("path/sales.csv", header=True, schema=sales_schema)
+products = spark.read.csv("path/products.csv", header=True, schema=products_schema)
+
+# cleaning the data by dropping duplicates of the primary key 
+# and dropping null values where they might cause issues
+#another way of handling would be to use dummy values
+
+cleaned_sales = (
+    sales
+    .dropDuplicates(["transaction_id"])
+    .na.drop()
+)
+
+cleaned_products = (
+    products
+    .dropDuplicates(["product_id"])
+    .na.drop(subset=["product_id", "product_name"])
+)
+
+# write cleansed tables
+cleaned_sales.write.mode("overwrite").delta("output/clean_sales")
+cleaned_products.write.mode("overwrite").delta("output/clean_products")
+
+# total sales per store per day
+store_daily = (
+    sales
+    .withColumn("date", to_date("timestamp"))
+    .groupBy("store_id", "date")
+    .agg((col("quantity") * col("price")).alias("daily_revenue"))
+)
+store_daily.write.mode("overwrite").delta("output/store_daily_revenue")
+
+#top 5 products by revenue
+top5_products = (
+    sales
+    .groupBy("product_id")
+    .agg((col("quantity") * col("price")).alias("revenue"))
+    .orderBy(col("revenue").desc())
+    .limit(5)
+)
+top5_products.write.mode("overwrite").delta("output/top5_products")
+
+#stores with zero sales on any given day
+
+all_dates = store_daily.select("date").distinct()
+all_store_dates = all_dates.crossJoin(sales.select("store_id").distinct())
+zero_sales = all_store_dates.join(store_daily, ["store_id", "date"], "left_anti")
+zero_sales.write.mode("overwrite").delta("output/zero_sales_days")
+
+
